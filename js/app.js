@@ -168,8 +168,8 @@ const I18N = {
     'setting.language':'ภาษา', 'setting.language.desc':'เลือกภาษาที่ใช้แสดงผลทั้งแอป',
     'setting.timezone':'โซนเวลา',
     'storage.title':'พื้นที่จัดเก็บ',
-    'storage.desc':'ข้อมูลทั้งหมดเก็บในเบราว์เซอร์นี้เท่านั้น · ยังไม่ได้ซิงก์ขึ้นเซิร์ฟเวอร์',
-    'storage.used':'ใช้ไป {a} จาก {b} ({p}%)', 'setting.timezone.desc':'ใช้ตัดสินว่า "วันนี้" คือวันไหน และเวลาครบกำหนดของแต่ละงานตรงกับเวลาจริงเมื่อไหร่ · ค่าเริ่มต้นคือ Asia/Bangkok', 'setting.timezone.now':'ตอนนี้ในโซนนี้: {t}',
+    'storage.desc':'ข้อมูลซิงก์ขึ้น Firebase (Firestore) แล้ว · แต่ละรายการเก็บได้สูงสุด ~1 MB',
+    'storage.used':'ใช้ไป {a} จาก {b} ({p}%)', 'storage.usedDoc':'รายการใหญ่สุด "{k}": {a}/{b} ({p}%) · รวมทั้งหมด {total}', 'setting.timezone.desc':'ใช้ตัดสินว่า "วันนี้" คือวันไหน และเวลาครบกำหนดของแต่ละงานตรงกับเวลาจริงเมื่อไหร่ · ค่าเริ่มต้นคือ Asia/Bangkok', 'setting.timezone.now':'ตอนนี้ในโซนนี้: {t}',
     'setting.logo':'โลโก้', 'setting.logo.desc':'อัปโหลดรูปเพื่อใช้เป็นโลโก้ที่มุมซ้ายบน · SVG ดีที่สุด (เล็กและคมทุกความละเอียด) หรือ PNG พื้นหลังโปร่งใส · ไฟล์ไม่เกิน 256 KB',
     'setting.logo.choose':'เลือกรูป…', 'setting.logo.remove':'ลบโลโก้', 'setting.logo.style.desc':'การแสดงผลโลโก้บนแถบด้านซ้าย (พื้นสีเข้ม) — “ถมขาว” จะเปลี่ยนโลโก้เป็นเงาสีขาวเพื่อให้เห็นชัดเสมอ ส่วน “สีต้นฉบับ” จะคงสีเดิมของรูปไว้', 'setting.logo.style.white':'ถมขาว', 'setting.logo.style.original':'สีต้นฉบับ',
     'setting.logo.empty':'ยังไม่มีโลโก้',
@@ -354,8 +354,8 @@ const I18N = {
     'setting.language':'Language', 'setting.language.desc':'Choose the display language for the whole app',
     'setting.timezone':'Time zone',
     'storage.title':'Storage',
-    'storage.desc':'Everything is kept in this browser only · not yet synced to a server',
-    'storage.used':'{a} of {b} used ({p}%)',
+    'storage.desc':'Data is synced to Firebase (Firestore) · each item can hold up to ~1 MB',
+    'storage.used':'{a} of {b} used ({p}%)', 'storage.usedDoc':'Largest item "{k}": {a}/{b} ({p}%) · total {total}',
     'setting.timezone.desc':'Decides which day counts as "today" and what real moment each deadline points at · defaults to Asia/Bangkok', 'setting.timezone.now':'Now in this zone: {t}',
     'setting.logo':'Logo', 'setting.logo.desc':'Upload an image for the top-left logo · SVG is best (tiny and sharp at any size), or a transparent PNG · files up to 256 KB',
     'setting.logo.choose':'Choose image…', 'setting.logo.remove':'Remove logo', 'setting.logo.style.desc':'How the logo renders in the dark sidebar — “White” turns it into a white silhouette so it is always legible; “Original” keeps the image colours.', 'setting.logo.style.white':'White', 'setting.logo.style.original':'Original',
@@ -576,22 +576,39 @@ const Store = {
      bytes against the plan quota, and `unit`/`limit` change with it — the
      Setting bar renders whatever comes back rather than assuming MB. */
   async usage(){
-    let used = 0;
     try{
       if(window.__ssBackend === 'firestore'){
+        // Firestore's real constraint is ~1 MB per DOCUMENT (per key), not a
+        // total budget — so gauge the LARGEST key against that limit (the thing
+        // that actually breaks, e.g. product images), and report the total too.
         const c = window.__ssCache || {};
-        for(const k in c){ if(Object.prototype.hasOwnProperty.call(c, k)) used += (k.length + String(c[k]||'').length) * 2; }
-      }else{
-        for(let i = 0; i < localStorage.length; i++){
-          const k = localStorage.key(i);
-          if(k == null) continue;
-          const v = localStorage.getItem(k) || '';
-          used += (k.length + v.length) * 2;   // UTF-16: two bytes per char
+        let total = 0, maxBytes = 0, maxKey = '';
+        for(const k in c){
+          if(!Object.prototype.hasOwnProperty.call(c, k)) continue;
+          let bytes;
+          try{ bytes = new Blob([String(c[k] || '')]).size; }
+          catch(e){ bytes = String(c[k] || '').length; }
+          total += bytes;
+          if(bytes > maxBytes){ maxBytes = bytes; maxKey = k; }
         }
+        const docLimit = 1024 * 1024;   // ~1 MB Firestore per-document hard limit
+        return { used: maxBytes, limit: docLimit, unit: 'bytes',
+                 pct: Math.min(100, maxBytes / docLimit * 100),
+                 scope: 'perDoc', biggest: maxKey || '-', total };
       }
-    }catch(e){ logAppError('อ่านขนาดข้อมูลไม่สำเร็จ', e); }
-    const limit = 5 * 1024 * 1024;
-    return { used, limit, unit: 'bytes', pct: Math.min(100, used / limit * 100) };
+      let used = 0;
+      for(let i = 0; i < localStorage.length; i++){
+        const k = localStorage.key(i);
+        if(k == null) continue;
+        const v = localStorage.getItem(k) || '';
+        used += (k.length + v.length) * 2;   // UTF-16: two bytes per char
+      }
+      const limit = 5 * 1024 * 1024;
+      return { used, limit, unit: 'bytes', pct: Math.min(100, used / limit * 100) };
+    }catch(e){
+      logAppError('อ่านขนาดข้อมูลไม่สำเร็จ', e);
+      return { used: 0, limit: 5 * 1024 * 1024, unit: 'bytes', pct: 0 };
+    }
   }
 };
 
@@ -2524,9 +2541,12 @@ async function renderStorageBar(){
     if(n < 1024*1024) return Math.round(n/1024) + ' KB';
     return (n/1024/1024).toFixed(2) + ' MB';
   };
+  const line = (u.scope === 'perDoc')
+    ? t('storage.usedDoc', { k: u.biggest, a: fmt(u.used), b: fmt(u.limit), p: u.pct.toFixed(0), total: fmt(u.total) })
+    : t('storage.used', { a: fmt(u.used), b: fmt(u.limit), p: u.pct.toFixed(0) });
   wrap.innerHTML = `
     <div class="storage-track"><span class="storage-used ${tight ? 'tight' : ''}" style="width:${u.pct.toFixed(1)}%"></span></div>
-    <p class="setting-desc storage-line ${tight ? 'tight' : ''}">${escapeHtml(t('storage.used', { a: fmt(u.used), b: fmt(u.limit), p: u.pct.toFixed(0) }))}</p>`;
+    <p class="setting-desc storage-line ${tight ? 'tight' : ''}">${escapeHtml(line)}</p>`;
 }
 
 /* ---------------- Ink setting UI ---------------- */

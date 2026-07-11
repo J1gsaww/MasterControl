@@ -25,13 +25,13 @@ import {
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-auth.js";
 
 const firebaseConfig = {
-  apiKey: "AIzaSyBBfEBrzJZ0k_U4Ch7Iis1mKpkbEFTO-KI",
-  authDomain: "my-base-b5936.firebaseapp.com",
-  projectId: "my-base-b5936",
-  storageBucket: "my-base-b5936.firebasestorage.app",
-  messagingSenderId: "125519649834",
-  appId: "1:125519649834:web:2c292278b20f0f89d0f753",
-  measurementId: "G-YPL8KJNC6Z"
+  apiKey: "AIzaSyDHA5EGKul7M5ADzghtdfikM0EoW1eMG3k",
+  authDomain: "guildmaster-8bef9.firebaseapp.com",
+  projectId: "guildmaster-8bef9",
+  storageBucket: "guildmaster-8bef9.firebasestorage.app",
+  messagingSenderId: "419160266046",
+  appId: "1:419160266046:web:1868aaaefdc8d0a58b086f",
+  measurementId: "G-TE887MVFKR"
 };
 
 const COL = 'appdata';
